@@ -36,3 +36,23 @@ fn test_folder_candidate_selection_prefers_largest_size() {
     assert_eq!(best.map(|f| f.id), Some(2));
     assert_eq!(best.and_then(|f| f.size), Some(854_000_000));
 }
+
+#[test]
+fn test_auth_error_detection_catches_401_and_access_denied() {
+    assert!(auth::is_auth_error_response(
+        reqwest::StatusCode::UNAUTHORIZED,
+        ""
+    ));
+    assert!(auth::is_auth_error_response(
+        reqwest::StatusCode::OK,
+        r#"{"error":"access_denied"}"#
+    ));
+    assert!(!auth::is_auth_error_response(
+        reqwest::StatusCode::OK,
+        r#"{"space_max":2147483648,"torrents":[],"folders":[]}"#
+    ));
+    assert_eq!(
+        auth::extract_api_error(r#"{"error":"access_denied"}"#).as_deref(),
+        Some("Seedr error: access_denied")
+    );
+}

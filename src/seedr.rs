@@ -6,12 +6,18 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::time::Duration;
+use tokio::sync::{Mutex, RwLock};
 
-const SEEDR_TOKEN_URL: &str = "https://www.seedr.cc/oauth_test/token.php";
+pub(crate) mod auth;
+mod magnet;
+
+pub use magnet::{extract_btih_hash, extract_magnet_name};
+
+pub(crate) const SEEDR_TOKEN_URL: &str = "https://www.seedr.cc/oauth_test/token.php";
 const SEEDR_RESOURCE_URL: &str = "https://www.seedr.cc/oauth_test/resource.php";
 
 #[derive(Debug, Deserialize)]
-struct TokenResponse {
+pub(crate) struct TokenResponse {
     access_token: Option<String>,
     refresh_token: Option<String>,
     error: Option<String>,
@@ -85,11 +91,12 @@ struct GenericResponse {
 
 /// Client interacting with the Seedr.cc API.
 pub struct SeedrClient {
-    client: Client,
-    token: String,
+    pub(crate) client: Client,
+    pub(crate) token: RwLock<String>,
+    pub(crate) refresh_lock: Mutex<()>,
 }
 
-fn build_seedr_client(timeout_secs: u64) -> Client {
+pub(crate) fn build_seedr_client(timeout_secs: u64) -> Client {
     let seedr_addr = SocketAddr::from(([95, 211, 204, 172], 443));
     Client::builder()
         .resolve("www.seedr.cc", seedr_addr)
@@ -107,7 +114,8 @@ impl SeedrClient {
     pub fn new(token: String) -> Self {
         Self {
             client: build_seedr_client(30),
-            token,
+            token: RwLock::new(token),
+            refresh_lock: Mutex::new(()),
         }
     }
 
@@ -151,21 +159,18 @@ impl SeedrClient {
     /// # Errors
     /// Returns an error if Seedr rejects the magnet or has insufficient space.
     pub async fn add_magnet(&self, magnet: &str) -> Result<u64> {
-        let params = [
-            ("func", "add_torrent"),
-            ("torrent_magnet", magnet),
-            ("access_token", &self.token),
-        ];
-
-        let resp = self
-            .client
-            .post(SEEDR_RESOURCE_URL)
-            .form(&params)
-            .send()
+        let body = self
+            .post_authed_text(|tok| {
+                vec![
+                    ("func", "add_torrent".to_string()),
+                    ("torrent_magnet", magnet.to_string()),
+                    ("access_token", tok.to_string()),
+                ]
+            })
             .await
             .context("Failed to add magnet to Seedr")?;
 
-        let res: GenericResponse = resp.json().await?;
+        let res: GenericResponse = serde_json::from_str(&body)?;
 
         if let Some(ref reason) = res.reason_phrase {
             if reason.contains("not_enough_space") {
@@ -266,12 +271,15 @@ impl SeedrClient {
     /// # Errors
     /// Returns an error if the network request or response parsing fails.
     pub async fn list_root(&self) -> Result<ListContentsResponse> {
-        let url = format!(
-            "{SEEDR_RESOURCE_URL}?func=list_contents&access_token={}",
-            self.token
-        );
-        let resp = self.client.get(&url).send().await?;
-        let data: ListContentsResponse = resp.json().await?;
+        let body = self
+            .get_authed_text(|tok| {
+                format!("{SEEDR_RESOURCE_URL}?func=list_contents&access_token={tok}")
+            })
+            .await?;
+        if let Some(err) = auth::extract_api_error(&body) {
+            bail!("{err}");
+        }
+        let data: ListContentsResponse = serde_json::from_str(&body)?;
         Ok(data)
     }
 
@@ -280,12 +288,15 @@ impl SeedrClient {
     /// # Errors
     /// Returns an error if the folder contents cannot be retrieved.
     pub async fn list_folder(&self, folder_id: u64) -> Result<ListContentsResponse> {
-        let url = format!(
-            "https://www.seedr.cc/api/folder/{folder_id}?access_token={}",
-            self.token
-        );
-        let resp = self.client.get(&url).send().await?;
-        let data: ListContentsResponse = resp.json().await?;
+        let body = self
+            .get_authed_text(|tok| {
+                format!("https://www.seedr.cc/api/folder/{folder_id}?access_token={tok}")
+            })
+            .await?;
+        if let Some(err) = auth::extract_api_error(&body) {
+            bail!("{err}");
+        }
+        let data: ListContentsResponse = serde_json::from_str(&body)?;
         Ok(data)
     }
 
@@ -295,18 +306,19 @@ impl SeedrClient {
     /// Returns an error if URL retrieval fails.
     pub async fn get_download_url(&self, file_id: u64) -> Result<String> {
         let file_str = file_id.to_string();
-        let params = [
-            ("func", "fetch_file"),
-            ("folder_file_id", &file_str),
-            ("access_token", &self.token),
-        ];
-        let resp = self
-            .client
-            .post(SEEDR_RESOURCE_URL)
-            .form(&params)
-            .send()
+        let body = self
+            .post_authed_text(|tok| {
+                vec![
+                    ("func", "fetch_file".to_string()),
+                    ("folder_file_id", file_str.clone()),
+                    ("access_token", tok.to_string()),
+                ]
+            })
             .await?;
-        let res: GenericResponse = resp.json().await?;
+        let res: GenericResponse = serde_json::from_str(&body)?;
+        if let Some(err) = res.error {
+            bail!("Seedr error: {err}");
+        }
         res.url.context("Download URL not found in Seedr response")
     }
 
@@ -344,54 +356,17 @@ impl SeedrClient {
     }
 
     async fn post_delete(&self, delete_arr: &str) -> Result<()> {
-        let params = [
-            ("func", "delete"),
-            ("delete_arr", delete_arr),
-            ("access_token", &self.token),
-        ];
-        self.client
-            .post(SEEDR_RESOURCE_URL)
-            .form(&params)
-            .send()
+        let _ = self
+            .post_authed_text(|tok| {
+                vec![
+                    ("func", "delete".to_string()),
+                    ("delete_arr", delete_arr.to_string()),
+                    ("access_token", tok.to_string()),
+                ]
+            })
             .await?;
         Ok(())
     }
-}
-
-fn decode_pct(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-/// Extracts the display name (`dn=`) parameter from a magnet link if present.
-#[must_use]
-pub fn extract_magnet_name(magnet_or_url: &str) -> Option<String> {
-    let sub = &magnet_or_url[magnet_or_url.find("dn=")? + 3..];
-    let end = sub.find('&').unwrap_or(sub.len());
-    Some(decode_pct(&sub[..end]))
-}
-
-/// Extracts the BTIH hash from a magnet link if present.
-#[must_use]
-pub fn extract_btih_hash(magnet: &str) -> Option<String> {
-    let prefix = "xt=urn:btih:";
-    let idx = magnet.find(prefix)?;
-    let sub = &magnet[idx + prefix.len()..];
-    let end = sub.find('&').unwrap_or(sub.len());
-    Some(sub[..end].to_lowercase())
 }
 
 #[cfg(test)]

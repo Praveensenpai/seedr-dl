@@ -30,6 +30,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+          components: clippy, rustfmt
 
       - name: Setup Rust Cache
         uses: Swatinem/rust-cache@v2
@@ -40,6 +41,13 @@ jobs:
       - name: Install musl tools (Linux)
         if: matrix.os == 'ubuntu-latest'
         run: sudo apt-get install -y musl-tools
+
+      - name: Format, Clippy & Test (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test --all-targets
 
       - name: Build release binary
         run: cargo build --release --target ${{ matrix.target }}

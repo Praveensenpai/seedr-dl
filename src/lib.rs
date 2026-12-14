@@ -1,6 +1,7 @@
 //! `seedr-dl`: Fast Seedr.cc multi-chunk downloader and automation library with webhooks.
 
 pub mod config;
+pub mod crypto;
 pub mod downloader;
 pub mod history;
 pub mod notifier;

@@ -15,7 +15,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 
 ## 3. Module & Interface Skeleton
 
-### `src/config.rs` (Role: general, Lines: 170)
+### `src/config.rs` (Role: general, Lines: 172)
 - **Responsibility**: Core general logic in src/config.rs
 - **Imports**: use anyhow :: { Context , Result } , use serde :: { Deserialize , Serialize } , use std :: fs , use std :: path :: { Path , PathBuf } 
 - **Types & Enums**:
@@ -33,6 +33,24 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn load_auth () -> Result < Option < Auth > >
   fn save_auth (auth : & Auth) -> Result < () >
   async fn interactive_auth () -> Result < Auth >
+  ```
+
+### `src/crypto.rs` (Role: general, Lines: 260)
+- **Responsibility**: Core general logic in src/crypto.rs
+- **Imports**: use aes_gcm :: aead :: { Aead , AeadCore , KeyInit , OsRng } , use aes_gcm :: { Aes256Gcm , Nonce } , use anyhow :: { bail , Context , Result } , use serde :: { Deserialize , Serialize } , use std :: fs , use std :: path :: { Path , PathBuf } 
+- **Types & Enums**:
+  ```rust
+  pub struct SeedrCredentials
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn key_path () -> PathBuf
+  fn creds_path () -> PathBuf
+  fn set_owner_only_file (path : & Path) -> Result < () >
+  fn save_encrypted_credentials (email : & str , password : & str) -> Result < () >
+  fn load_encrypted_credentials () -> Result < Option < SeedrCredentials > >
+  fn save_encrypted_credentials_to (creds_file : & Path , key_file : & Path , email : & str , password : & str ,) -> Result < () >
+  fn load_encrypted_credentials_from (creds_file : & Path , key_file : & Path ,) -> Result < Option < SeedrCredentials > >
   ```
 
 ### `src/downloader/chunk.rs` (Role: general, Lines: 145)
@@ -91,7 +109,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn cleanup_legacy_parts (target_dir : & Path , file_name : & str)
   ```
 
-### `src/downloader.rs` (Role: general, Lines: 343)
+### `src/downloader.rs` (Role: general, Lines: 355)
 - **Responsibility**: Core general logic in src/downloader.rs
 - **Imports**: use self :: chunk :: { download_chunk_with_retry , ChunkJob } , use self :: coordinator :: { spawn_coordinator , CoordinatorConfig } , use self :: single :: download_single , use self :: state :: { cleanup_legacy_parts , ChunkRange , DownloadState } , use anyhow :: { Context , Result } , use colored :: Colorize , use indicatif :: { ProgressBar , ProgressStyle } , use reqwest :: header :: RANGE , use reqwest :: Client , use std :: net :: SocketAddr , use std :: path :: { Path , PathBuf } , use std :: sync :: atomic :: { AtomicBool , Ordering } , use std :: sync :: Arc , use std :: time :: Duration , use tokio :: fs :: { self , OpenOptions } , use tokio :: sync :: Mutex 
 - **Types & Enums**:
@@ -137,7 +155,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn handle_history_cli (cmd : Option < HistoryCommands >) -> Result < () >
   ```
 
-### `src/lib.rs` (Role: general, Lines: 151)
+### `src/lib.rs` (Role: general, Lines: 152)
 - **Responsibility**: Core general logic in src/lib.rs
 - **Imports**: pub use config :: { interactive_auth , load_auth , load_config , save_auth , save_config , Auth , Config } , pub use downloader :: Downloader , pub use notifier :: { EventCallback , NotificationEvent , Notifier , NotifierConfig } , pub use queue :: { CacheOutcome , CachePolicy , EnsureOpts , Space } , pub use seedr :: { extract_btih_hash , extract_magnet_name , CachingQuery , ListContentsResponse , SeedrClient , SeedrFile , SeedrFolder , SeedrTorrent , } , pub use transfer :: { collect_folder_files , download_folder as transfer_download_folder , resolve_destination , CloudFileItem , TransferOptions , } , use anyhow :: { bail , Result } , use std :: path :: PathBuf 
 - **Types & Enums**:
@@ -192,13 +210,29 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn purge_folders (& self , ids : & [u64]) -> Result < usize >
   ```
 
-### `src/seedr/tests.rs` (Role: general, Lines: 38)
+### `src/seedr/auth.rs` (Role: general, Lines: 176)
+- **Responsibility**: Core general logic in src/seedr/auth.rs
+- **Imports**: use crate :: config :: { load_auth , save_auth , Auth } , use crate :: crypto :: load_encrypted_credentials , use anyhow :: { bail , Context , Result } , use reqwest :: StatusCode , use serde_json :: Value , use super :: { build_seedr_client , SeedrClient , TokenResponse , SEEDR_RESOURCE_URL , SEEDR_TOKEN_URL } 
+- **Public Functions & Signatures**:
+  ```rust
+  async fn refresh_with_token (refresh_token : & str) -> Result < Auth >
+  ```
+
+### `src/seedr/magnet.rs` (Role: general, Lines: 35)
+- **Responsibility**: Core general logic in src/seedr/magnet.rs
+- **Public Functions & Signatures**:
+  ```rust
+  fn extract_magnet_name (magnet_or_url : & str) -> Option < String >
+  fn extract_btih_hash (magnet : & str) -> Option < String >
+  ```
+
+### `src/seedr/tests.rs` (Role: general, Lines: 58)
 - **Responsibility**: Core general logic in src/seedr/tests.rs
 - **Imports**: use super :: * 
 
-### `src/seedr.rs` (Role: general, Lines: 398)
+### `src/seedr.rs` (Role: general, Lines: 373)
 - **Responsibility**: Core general logic in src/seedr.rs
-- **Imports**: use crate :: config :: Auth , use anyhow :: { bail , Context , Result } , use colored :: Colorize , use indicatif :: { ProgressBar , ProgressStyle } , use reqwest :: Client , use serde :: { Deserialize , Serialize } , use std :: net :: SocketAddr , use std :: time :: Duration 
+- **Imports**: use crate :: config :: Auth , use anyhow :: { bail , Context , Result } , use colored :: Colorize , use indicatif :: { ProgressBar , ProgressStyle } , use reqwest :: Client , use serde :: { Deserialize , Serialize } , use std :: net :: SocketAddr , use std :: time :: Duration , use tokio :: sync :: { Mutex , RwLock } , pub use magnet :: { extract_btih_hash , extract_magnet_name } 
 - **Types & Enums**:
   ```rust
   pub struct SeedrTorrent
@@ -220,8 +254,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn delete_folder (& self , folder_id : u64) -> Result < () >
   async fn delete_torrent (& self , torrent_id : u64) -> Result < () >
   async fn delete_all_folders (& self , folders : & [SeedrFolder]) -> Result < () >
-  fn extract_magnet_name (magnet_or_url : & str) -> Option < String >
-  fn extract_btih_hash (magnet : & str) -> Option < String >
   ```
 
 ### `src/task.rs` (Role: general, Lines: 216)
@@ -262,7 +294,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn download_folder (client : & SeedrClient , cfg : & Config , folder : & SeedrFolder , opts : & TransferOptions < '_ > ,) -> Result < Vec < PathBuf > >
   ```
 
-### `src/worker.rs` (Role: general, Lines: 387)
+### `src/worker.rs` (Role: general, Lines: 386)
 - **Responsibility**: Core general logic in src/worker.rs
 - **Imports**: use crate :: task :: { remove_task , save_task , TaskState , TaskStatus } , use anyhow :: { Context , Result } , use seedr_dl :: config :: { cache_dir , downloads_dir , load_auth , load_config } , use seedr_dl :: downloader :: Downloader , use seedr_dl :: history :: { add_history_entry , HistoryEntry } , use seedr_dl :: notifier :: { NotificationEvent , Notifier , NotifierConfig } , use seedr_dl :: seedr :: SeedrClient , use std :: fs :: { self , OpenOptions } , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio } , use std :: sync :: { Arc , Mutex } , use std :: time :: Duration 
 - **Types & Enums**:

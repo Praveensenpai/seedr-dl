@@ -131,6 +131,7 @@ pub fn save_auth(auth: &Auth) -> Result<()> {
     let path = dir.join("auth.json");
     let content = serde_json::to_string_pretty(auth)?;
     fs::write(&path, content)?;
+    crate::crypto::set_owner_only_file(&path)?;
     Ok(())
 }
 
@@ -162,8 +163,9 @@ pub async fn interactive_auth() -> Result<Auth> {
     println!("  {} Authenticating with Seedr.cc...", "•".dimmed());
     let auth = SeedrClient::login(email, pass).await?;
     save_auth(&auth)?;
+    crate::crypto::save_encrypted_credentials(email, pass)?;
     println!(
-        "  {} Successfully authenticated and saved token!",
+        "  {} Successfully authenticated and saved encrypted credentials!",
         "✔".green().bold()
     );
     Ok(auth)
