@@ -141,11 +141,13 @@ fn select_asset(assets: &[(String, String)], os: &str, arch: &str) -> Option<Str
     };
     assets.iter().find_map(|(name, url)| {
         let lower = name.to_ascii_lowercase();
-        if lower.ends_with(".sha256")
-            || lower.ends_with(".sig")
-            || lower.ends_with(".asc")
-            || lower.ends_with(".txt")
-        {
+        let has_ignored_ext = Path::new(&lower).extension().is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("sha256")
+                || ext.eq_ignore_ascii_case("sig")
+                || ext.eq_ignore_ascii_case("asc")
+                || ext.eq_ignore_ascii_case("txt")
+        });
+        if has_ignored_ext {
             return None;
         }
         let has_os = os_tokens.iter().any(|t| lower.contains(t));
@@ -226,8 +228,10 @@ pub fn install_release_to(release: &ReleaseInfo, target_exe: &Path) -> Result<()
     fs::create_dir_all(&tmp_dir).map_err(|e| format!("create temp dir failed: {e}"))?;
     let _guard = TempDirGuard(tmp_dir.clone());
 
-    let is_tarball =
-        release.download_url.ends_with(".tar.gz") || release.download_url.ends_with(".tgz");
+    let is_tarball = release.download_url.ends_with(".tar.gz")
+        || Path::new(&release.download_url)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("tgz"));
     let dl_path = tmp_dir.join(if is_tarball {
         "release.tar.gz"
     } else {

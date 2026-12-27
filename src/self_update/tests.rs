@@ -39,7 +39,7 @@ fn respects_24h_throttle_and_ignore_flag() {
 }
 
 #[test]
-fn parses_github_release_and_picks_platform_asset() {
+fn parses_github_release_and_picks_platform_asset() -> Result<(), String> {
     let json = r#"{
         "tag_name": "v0.2.0",
         "assets": [
@@ -47,13 +47,14 @@ fn parses_github_release_and_picks_platform_asset() {
             {"name": "seedr-dl-x86_64-unknown-linux-gnu.tar.gz", "browser_download_url": "https://example.invalid/linux.tar.gz"}
         ]
     }"#;
-    let info = parse_release_json(json, "linux", "x86_64").expect("release");
+    let info = parse_release_json(json, "linux", "x86_64")?;
     assert_eq!(info.version, "0.2.0");
     assert_eq!(info.download_url, "https://example.invalid/linux.tar.gz");
+    Ok(())
 }
 
 #[test]
-fn round_trips_update_state_file() {
+fn round_trips_update_state_file() -> Result<(), String> {
     let dir = env::temp_dir().join(format!("{BIN_NAME}_state_test_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let path = dir.join(STATE_FILE_NAME);
@@ -62,21 +63,23 @@ fn round_trips_update_state_file() {
         last_checked_at: 1_700_000_999,
         ignored_forever: true,
     };
-    save_update_state(&path, &state).expect("save");
+    save_update_state(&path, &state)?;
     assert_eq!(load_update_state(&path), state);
     let _ = fs::remove_dir_all(&dir);
+    Ok(())
 }
 
 #[test]
-fn replaces_executable_atomically() {
+fn replaces_executable_atomically() -> Result<(), Box<dyn std::error::Error>> {
     let dir = env::temp_dir().join(format!("{BIN_NAME}_bin_test_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("mkdir");
+    fs::create_dir_all(&dir)?;
     let src = dir.join("new");
     let dst = dir.join("old");
-    fs::write(&src, b"new-bin").expect("write src");
-    fs::write(&dst, b"old-bin").expect("write dst");
-    replace_executable(&src, &dst).expect("replace");
-    assert_eq!(fs::read(&dst).expect("read dst"), b"new-bin");
+    fs::write(&src, b"new-bin")?;
+    fs::write(&dst, b"old-bin")?;
+    replace_executable(&src, &dst)?;
+    assert_eq!(fs::read(&dst)?, b"new-bin");
     let _ = fs::remove_dir_all(&dir);
+    Ok(())
 }

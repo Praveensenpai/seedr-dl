@@ -29,7 +29,7 @@ pub(super) fn extract_json_u64(raw: &str, key: &str) -> Option<u64> {
         .trim_start()
         .strip_prefix(':')?
         .trim_start();
-    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
     digits.parse::<u64>().ok()
 }
 
