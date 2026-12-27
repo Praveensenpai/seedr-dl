@@ -214,24 +214,50 @@ impl DownloadCtx<'_> {
         Ok(())
     }
 
+    async fn resolve_torrent_target(
+        &self,
+        root_before: &seedr_dl::ListContentsResponse,
+        target: &str,
+    ) -> Result<(u64, String)> {
+        let name_hint = seedr_dl::extract_magnet_name(target);
+        let hash_hint = seedr_dl::extract_btih_hash(target);
+        let active = root_before.torrents.iter().find(|t| {
+            hash_hint.as_ref().is_some_and(|h| {
+                t.hash
+                    .as_deref()
+                    .is_some_and(|th| th.eq_ignore_ascii_case(h))
+            }) || name_hint
+                .as_ref()
+                .is_some_and(|n| t.name.contains(n) || n.contains(&t.name))
+        });
+        if let Some(t) = active {
+            return Ok((t.id, name_hint.unwrap_or_else(|| t.name.clone())));
+        }
+        let id = self.client.add_magnet(target).await?;
+        Ok((id, name_hint.unwrap_or_else(|| format!("torrent-{id}"))))
+    }
+
+    async fn execute_folder_id(&self, folder_id: u64, bg: bool) -> Result<()> {
+        let root = self.client.list_root().await?;
+        let existing_name = root
+            .folders
+            .iter()
+            .find(|f| f.id == folder_id)
+            .map(|f| f.name.clone());
+        let items = seedr_dl::collect_folder_files(self.client, folder_id).await?;
+        let total_size = items.iter().map(|f| f.file.size).sum::<u64>();
+        let folder = SeedrFolder {
+            id: folder_id,
+            name: existing_name.unwrap_or_else(|| format!("folder-{folder_id}")),
+            size: Some(total_size),
+        };
+        self.dispatch(&folder, bg).await
+    }
+
     async fn execute(&self, target: &str, bg: bool) -> Result<()> {
         if let Ok(folder_id) = target.parse::<u64>() {
-            let root = self.client.list_root().await?;
-            let existing_name = root
-                .folders
-                .iter()
-                .find(|f| f.id == folder_id)
-                .map(|f| f.name.clone());
-            let items = seedr_dl::collect_folder_files(self.client, folder_id).await?;
-            let total_size = items.iter().map(|f| f.file.size).sum::<u64>();
-            let folder = SeedrFolder {
-                id: folder_id,
-                name: existing_name.unwrap_or_else(|| format!("folder-{folder_id}")),
-                size: Some(total_size),
-            };
-            return self.dispatch(&folder, bg).await;
+            return self.execute_folder_id(folder_id, bg).await;
         }
-
         if !self.cli.json {
             println!("  {} Adding torrent to Seedr cloud...", "•".cyan());
         }
@@ -241,36 +267,11 @@ impl DownloadCtx<'_> {
             status: "caching".into(),
             message: "Adding torrent to Seedr cloud".into(),
         });
-
         let root_before = self.client.list_root().await?;
         let prev_ids: Vec<u64> = root_before.folders.iter().map(|f| f.id).collect();
-        let name_hint = seedr_dl::extract_magnet_name(target);
-        let hash_hint = seedr_dl::extract_btih_hash(target);
-
-        let active_torrent = root_before.torrents.iter().find(|t| {
-            hash_hint.as_ref().is_some_and(|h| {
-                t.hash
-                    .as_deref()
-                    .is_some_and(|th| th.eq_ignore_ascii_case(h))
-            }) || name_hint
-                .as_ref()
-                .is_some_and(|n| t.name.contains(n) || n.contains(&t.name))
-        });
-
-        let (torrent_id, display_name) = if let Some(t) = active_torrent {
-            let name = name_hint.unwrap_or_else(|| t.name.clone());
-            (t.id, name)
-        } else {
-            let id = self.client.add_magnet(target).await?;
-            let name = name_hint.unwrap_or_else(|| format!("torrent-{id}"));
-            (id, name)
-        };
-
+        let (torrent_id, display_name) = self.resolve_torrent_target(&root_before, target).await?;
         task::register_caching_task(torrent_id, &display_name);
-        let mut on_progress = |t: &SeedrTorrent| {
-            task::update_caching_progress(torrent_id, t);
-        };
-
+        let mut on_progress = |t: &SeedrTorrent| task::update_caching_progress(torrent_id, t);
         let query = CachingQuery {
             torrent_id,
             name: Some(&display_name),
@@ -282,13 +283,11 @@ impl DownloadCtx<'_> {
             .await;
         task::remove_task(torrent_id);
         let folder = folder_res?.context("Could not find completed folder in Seedr cloud")?;
-
         for old in &root_before.folders {
             if old.id != folder.id && old.name == folder.name && old.size < folder.size {
                 let _ = self.client.delete_folder(old.id).await;
             }
         }
-
         self.dispatch(&folder, bg).await
     }
 }

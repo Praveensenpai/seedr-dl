@@ -87,6 +87,29 @@ impl DownloadState {
     ///
     /// # Errors
     /// Returns an error if state creation or initial disk write fails.
+    async fn try_load_existing(
+        path: &Path,
+        part: &Path,
+        total_size: u64,
+        num_threads: usize,
+    ) -> Option<Self> {
+        let content = fs::read_to_string(path).await.ok()?;
+        let mut state = serde_json::from_str::<Self>(&content).ok()?;
+        if state.total_size != total_size || state.chunks.len() != num_threads {
+            return None;
+        }
+        if !part.exists() {
+            for c in &mut state.chunks {
+                c.downloaded = 0;
+            }
+        }
+        Some(state)
+    }
+
+    /// Loads existing state or creates and persists a new one.
+    ///
+    /// # Errors
+    /// Returns an error if state creation or initial disk write fails.
     pub async fn load_or_init(
         target_dir: &Path,
         file_name: &str,
@@ -95,17 +118,8 @@ impl DownloadState {
     ) -> Result<Self> {
         let path = Self::state_path(target_dir, file_name);
         let part = Self::part_path(target_dir, file_name);
-        if let Ok(content) = fs::read_to_string(&path).await {
-            if let Ok(mut state) = serde_json::from_str::<Self>(&content) {
-                if state.total_size == total_size && state.chunks.len() == num_threads {
-                    if !part.exists() {
-                        for c in &mut state.chunks {
-                            c.downloaded = 0;
-                        }
-                    }
-                    return Ok(state);
-                }
-            }
+        if let Some(state) = Self::try_load_existing(&path, &part, total_size, num_threads).await {
+            return Ok(state);
         }
         let state = Self::new(total_size, num_threads);
         state.save(target_dir, file_name).await?;

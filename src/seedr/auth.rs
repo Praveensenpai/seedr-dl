@@ -145,17 +145,16 @@ impl SeedrClient {
         Ok(())
     }
 
-    async fn obtain_fresh_auth(&self) -> Result<Auth> {
-        if let Ok(Some(existing)) = load_auth() {
-            if let Some(ref rt) = existing.refresh_token {
-                if !rt.is_empty() {
-                    if let Ok(refreshed) = Self::refresh_with_token(rt).await {
-                        return Ok(refreshed);
-                    }
-                }
-            }
-        }
+    async fn try_refresh_saved_token() -> Option<Auth> {
+        let existing = load_auth().ok()??;
+        let rt = existing.refresh_token.filter(|s| !s.is_empty())?;
+        Self::refresh_with_token(&rt).await.ok()
+    }
 
+    async fn obtain_fresh_auth(&self) -> Result<Auth> {
+        if let Some(refreshed) = Self::try_refresh_saved_token().await {
+            return Ok(refreshed);
+        }
         let Some(creds) = load_encrypted_credentials()? else {
             bail!(
                 "Seedr session expired (access_denied) and no saved encrypted credentials exist; run 'seedr-dl auth'"

@@ -5,7 +5,7 @@ use colored::Colorize;
 use seedr_dl::config::cache_dir;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Status of an asynchronous ingestion task.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -54,30 +54,29 @@ pub fn tasks_dir() -> PathBuf {
 }
 
 /// Lists all active background download tasks.
+fn load_or_prune_task(path: &Path) -> Option<TaskState> {
+    if path.extension().and_then(|s| s.to_str()) != Some("json") {
+        return None;
+    }
+    let content = fs::read_to_string(path).ok()?;
+    let task = serde_json::from_str::<TaskState>(&content).ok()?;
+    if is_process_alive(task.pid) {
+        return Some(task);
+    }
+    let _ = fs::remove_file(path);
+    None
+}
+
 #[must_use]
 pub fn list_active_tasks() -> Vec<TaskState> {
     let dir = tasks_dir();
-    if !dir.exists() {
+    let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
-    }
-
-    let mut tasks = Vec::new();
-    if let Ok(entries) = fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|s| s.to_str()) == Some("json") {
-                if let Ok(content) = fs::read_to_string(&path) {
-                    if let Ok(task) = serde_json::from_str::<TaskState>(&content) {
-                        if is_process_alive(task.pid) {
-                            tasks.push(task);
-                        } else {
-                            let _ = fs::remove_file(&path);
-                        }
-                    }
-                }
-            }
-        }
-    }
+    };
+    let mut tasks: Vec<TaskState> = entries
+        .flatten()
+        .filter_map(|e| load_or_prune_task(&e.path()))
+        .collect();
     tasks.sort_by_key(|a| a.folder_id);
     tasks
 }

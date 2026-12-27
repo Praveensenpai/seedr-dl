@@ -132,39 +132,40 @@ impl Downloader {
         }
     }
 
+    async fn probe_once(&self, url: &str) -> Result<Result<(u64, bool), reqwest::Error>> {
+        let res = match self.client.get(url).header(RANGE, "bytes=0-0").send().await {
+            Ok(r) => r,
+            Err(e) => return Ok(Err(e)),
+        };
+        let status = res.status();
+        if !status.is_success() {
+            anyhow::bail!("Server returned HTTP status: {status}");
+        }
+        if status == reqwest::StatusCode::PARTIAL_CONTENT {
+            let total = res
+                .headers()
+                .get(reqwest::header::CONTENT_RANGE)
+                .and_then(|cr| cr.to_str().ok())
+                .and_then(|s| s.rsplit('/').next())
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .unwrap_or(0);
+            return Ok(Ok((total, true)));
+        }
+        Ok(Ok((res.content_length().unwrap_or(0), false)))
+    }
+
     async fn probe_download(&self, url: &str) -> Result<(u64, bool)> {
         const RETRY_DELAYS: [u64; 3] = [1, 2, 4];
         let mut last_err = None;
-
         for attempt in 0..=RETRY_DELAYS.len() {
-            match self.client.get(url).header(RANGE, "bytes=0-0").send().await {
-                Ok(res) => {
-                    let status = res.status();
-                    if !status.is_success() {
-                        anyhow::bail!("Server returned HTTP status: {status}");
-                    }
-                    if status == reqwest::StatusCode::PARTIAL_CONTENT {
-                        let total = res
-                            .headers()
-                            .get(reqwest::header::CONTENT_RANGE)
-                            .and_then(|cr| cr.to_str().ok())
-                            .and_then(|s| s.rsplit('/').next())
-                            .and_then(|s| s.trim().parse::<u64>().ok())
-                            .unwrap_or(0);
-                        return Ok((total, true));
-                    }
-                    let total = res.content_length().unwrap_or(0);
-                    return Ok((total, false));
-                }
-                Err(err) => {
-                    last_err = Some(err);
-                    if let Some(&delay) = RETRY_DELAYS.get(attempt) {
-                        tokio::time::sleep(Duration::from_secs(delay)).await;
-                    }
-                }
+            match self.probe_once(url).await? {
+                Ok(pair) => return Ok(pair),
+                Err(err) => last_err = Some(err),
+            }
+            if let Some(&delay) = RETRY_DELAYS.get(attempt) {
+                tokio::time::sleep(Duration::from_secs(delay)).await;
             }
         }
-
         Err(last_err
             .map_or_else(
                 || anyhow::anyhow!("Unknown error during probe"),
@@ -275,6 +276,20 @@ async fn spawn_chunk_jobs(
     handles
 }
 
+fn record_chunk_err(current: &mut Option<anyhow::Error>, err: anyhow::Error) {
+    let msg = err.to_string();
+    let is_abort = msg.contains("Download aborted") || msg.contains("Download cancelled");
+    if current.is_none() || !is_abort {
+        *current = Some(err);
+    }
+}
+
+fn record_join_err(current: &mut Option<anyhow::Error>, err: &tokio::task::JoinError) {
+    if current.is_none() {
+        *current = Some(anyhow::anyhow!("Task join error: {err}"));
+    }
+}
+
 async fn wait_for_chunks(
     handles: Vec<tokio::task::JoinHandle<Result<()>>>,
 ) -> Option<anyhow::Error> {
@@ -282,19 +297,8 @@ async fn wait_for_chunks(
     for handle in handles {
         match handle.await {
             Ok(Ok(())) => {}
-            Ok(Err(e)) => {
-                let msg = e.to_string();
-                let is_abort =
-                    msg.contains("Download aborted") || msg.contains("Download cancelled");
-                if chunk_err.is_none() || !is_abort {
-                    chunk_err = Some(e);
-                }
-            }
-            Err(e) => {
-                if chunk_err.is_none() {
-                    chunk_err = Some(anyhow::anyhow!("Task join error: {e}"));
-                }
-            }
+            Ok(Err(e)) => record_chunk_err(&mut chunk_err, e),
+            Err(e) => record_join_err(&mut chunk_err, &e),
         }
     }
     chunk_err

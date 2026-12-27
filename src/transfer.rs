@@ -98,6 +98,34 @@ pub struct ItemDownloadCtx<'a> {
 ///
 /// # Errors
 /// Returns an error if listing files, downloading, or file moving fails.
+fn notify_folder_completed(
+    opts: &TransferOptions<'_>,
+    folder: &SeedrFolder,
+    is_multi: bool,
+    results: &[PathBuf],
+    total_bytes: u64,
+) {
+    let Some(n) = opts.notifier else { return };
+    let final_path = if is_multi {
+        opts.output_dir.join(&folder.name)
+    } else {
+        results
+            .first()
+            .cloned()
+            .unwrap_or_else(|| opts.output_dir.clone())
+    };
+    n.notify(NotificationEvent::Completed {
+        folder_id: folder.id,
+        file_name: folder.name.clone(),
+        destination_path: Some(final_path.to_string_lossy().to_string()),
+        total_bytes,
+    });
+}
+
+/// Downloads all files in a Seedr folder and saves them directly to the output directory.
+///
+/// # Errors
+/// Returns an error if listing files, downloading, or file moving fails.
 pub async fn download_folder(
     client: &SeedrClient,
     cfg: &Config,
@@ -116,62 +144,90 @@ pub async fn download_folder(
         }
         bail!(msg);
     }
-
     let is_multi = items.len() > 1
         || items
             .iter()
             .any(|i| i.relative_path != Path::new(&i.file.name));
-
     fs::create_dir_all(&opts.output_dir)?;
-    let mut results = Vec::new();
-    let temp_dir = downloads_dir();
-    let downloader = Downloader::new(cfg.download_threads);
-
-    let total_bytes: u64 = items.iter().map(|i| i.file.size).sum();
-    let mut prior_bytes: u64 = 0;
-    let total_files = items.len();
-
+    let (mut results, temp_dir, downloader) = (
+        Vec::new(),
+        downloads_dir(),
+        Downloader::new(cfg.download_threads),
+    );
+    let (total_bytes, mut prior_bytes) = (items.iter().map(|i| i.file.size).sum::<u64>(), 0u64);
     for (idx, item) in items.iter().enumerate() {
-        let current_num = idx + 1;
         let dest_path = resolve_destination(&opts.output_dir, &folder.name, item, is_multi);
         let ctx = ItemDownloadCtx {
             folder_id: folder.id,
             downloader: &downloader,
             temp_dir: &temp_dir,
             dest_path: &dest_path,
-            current_num,
-            total_files,
+            current_num: idx + 1,
+            total_files: items.len(),
             prior_bytes,
             total_bytes,
         };
-
-        let res = download_single_item(client, item, &ctx, opts).await?;
-        results.push(res);
+        results.push(download_single_item(client, item, &ctx, opts).await?);
         prior_bytes += item.file.size;
     }
-
-    if let Some(n) = opts.notifier {
-        let final_path = if is_multi {
-            opts.output_dir.join(&folder.name)
-        } else {
-            results
-                .first()
-                .cloned()
-                .unwrap_or_else(|| opts.output_dir.clone())
-        };
-        n.notify(NotificationEvent::Completed {
-            folder_id: folder.id,
-            file_name: folder.name.clone(),
-            destination_path: Some(final_path.to_string_lossy().to_string()),
-            total_bytes,
-        });
-    }
-
+    notify_folder_completed(opts, folder, is_multi, &results, total_bytes);
     if opts.delete_cloud {
         let _ = client.delete_folder(folder.id).await;
     }
-
     Ok(results)
+}
+
+fn finalize_downloaded_file(
+    downloaded_temp: &Path,
+    dest_path: &Path,
+    file: &crate::seedr::SeedrFile,
+) -> Result<()> {
+    if let Some(parent) = dest_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(downloaded_temp, dest_path).or_else(|_| {
+        fs::copy(downloaded_temp, dest_path)?;
+        let _ = fs::remove_file(downloaded_temp);
+        Ok::<(), std::io::Error>(())
+    })?;
+    let _ = add_history_entry(HistoryEntry {
+        id: crate::history::generate_id(),
+        original_name: file.name.clone(),
+        file_path: dest_path.to_path_buf(),
+        file_size: file.size,
+        downloaded_at: chrono::Local::now().to_rfc3339(),
+    });
+    Ok(())
+}
+
+fn make_progress_cb(
+    pb: ProgressBar,
+    notifier: Option<Notifier>,
+    folder_id: u64,
+    file_label: String,
+    prior_bytes: u64,
+    total_bytes: u64,
+) -> impl Fn(u64, u64, u64, u64) + Send + Sync + 'static {
+    move |dl, _tot, spd, eta| {
+        pb.set_position(dl);
+        let Some(ref n) = notifier else { return };
+        let cumulative_dl = prior_bytes + dl;
+        #[allow(clippy::cast_precision_loss)]
+        let percentage = if total_bytes > 0 {
+            (cumulative_dl as f64 / total_bytes as f64) * 100.0
+        } else {
+            0.0
+        };
+        n.notify(NotificationEvent::Progress {
+            folder_id,
+            file_name: file_label.clone(),
+            downloaded_bytes: cumulative_dl,
+            total_bytes,
+            speed_bps: spd,
+            eta_seconds: eta,
+            percentage,
+        });
+    }
 }
 
 async fn download_single_item(
@@ -183,13 +239,11 @@ async fn download_single_item(
     let file = &item.file;
     let file_id = file.folder_file_id.or(file.id).context("File ID missing")?;
     let download_url = client.get_download_url(file_id).await?;
-
     let file_label = if ctx.total_files > 1 {
         format!("{}/{} {}", ctx.current_num, ctx.total_files, file.name)
     } else {
         file.name.clone()
     };
-
     if let Some(n) = opts.notifier {
         n.notify(NotificationEvent::Status {
             folder_id: ctx.folder_id,
@@ -198,71 +252,25 @@ async fn download_single_item(
             message: format!("Downloading {file_label}"),
         });
     }
-
     let pb = if opts.notifier.is_some_and(Notifier::is_active) {
         ProgressBar::hidden()
     } else {
         create_progress_bar(file.size, &file_label)
     };
-
-    let pb_clone = pb.clone();
-    let notifier_clone = opts.notifier.cloned();
-    let folder_id = ctx.folder_id;
-    let file_name_clone = file_label;
-
-    let prior_bytes = ctx.prior_bytes;
-    let total_bytes = ctx.total_bytes;
-
+    let cb = make_progress_cb(
+        pb.clone(),
+        opts.notifier.cloned(),
+        ctx.folder_id,
+        file_label,
+        ctx.prior_bytes,
+        ctx.total_bytes,
+    );
     let downloaded_temp = ctx
         .downloader
-        .download_with_callback(
-            &download_url,
-            ctx.temp_dir,
-            &file.name,
-            move |dl, _tot, spd, eta| {
-                pb_clone.set_position(dl);
-                if let Some(ref n) = notifier_clone {
-                    let cumulative_dl = prior_bytes + dl;
-                    #[allow(clippy::cast_precision_loss)]
-                    let percentage = if total_bytes > 0 {
-                        (cumulative_dl as f64 / total_bytes as f64) * 100.0
-                    } else {
-                        0.0
-                    };
-                    n.notify(NotificationEvent::Progress {
-                        folder_id,
-                        file_name: file_name_clone.clone(),
-                        downloaded_bytes: cumulative_dl,
-                        total_bytes,
-                        speed_bps: spd,
-                        eta_seconds: eta,
-                        percentage,
-                    });
-                }
-            },
-        )
+        .download_with_callback(&download_url, ctx.temp_dir, &file.name, cb)
         .await?;
-
     pb.finish_with_message(format!("{} Download complete!", "✔".green().bold()));
-
-    if let Some(parent) = ctx.dest_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-
-    fs::rename(&downloaded_temp, ctx.dest_path).or_else(|_| {
-        fs::copy(&downloaded_temp, ctx.dest_path)?;
-        let _ = fs::remove_file(&downloaded_temp);
-        Ok::<(), std::io::Error>(())
-    })?;
-
-    let _ = add_history_entry(HistoryEntry {
-        id: crate::history::generate_id(),
-        original_name: file.name.clone(),
-        file_path: ctx.dest_path.to_path_buf(),
-        file_size: file.size,
-        downloaded_at: chrono::Local::now().to_rfc3339(),
-    });
-
+    finalize_downloaded_file(&downloaded_temp, ctx.dest_path, file)?;
     Ok(ctx.dest_path.to_path_buf())
 }
 

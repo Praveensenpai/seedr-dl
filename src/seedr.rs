@@ -194,27 +194,47 @@ impl SeedrClient {
     ///
     /// # Errors
     /// Returns an error if communication with Seedr fails.
+    fn pick_completed_folder(
+        list: &ListContentsResponse,
+        previous_folders: &[u64],
+        resolved_name: Option<&String>,
+    ) -> Option<SeedrFolder> {
+        list.folders
+            .iter()
+            .filter(|f| {
+                !previous_folders.contains(&f.id)
+                    || resolved_name.is_some_and(|target| {
+                        f.name == *target || f.name.contains(target) || target.contains(&f.name)
+                    })
+            })
+            .max_by_key(|f| f.size)
+            .cloned()
+    }
+
+    /// Polls until the torrent finishes caching into a folder on Seedr cloud.
+    ///
+    /// # Errors
+    /// Returns an error if communication with Seedr fails.
     pub async fn wait_for_caching(
         &self,
         query: &CachingQuery<'_>,
         mut on_progress: Option<&mut (dyn FnMut(&SeedrTorrent) + Send)>,
     ) -> Result<Option<SeedrFolder>> {
         let pb = ProgressBar::new_spinner();
-        let display_name = query.name.unwrap_or("Torrent");
         pb.set_style(
             ProgressStyle::default_spinner()
                 .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ ")
                 .template("{spinner:.cyan} {msg}")?,
         );
-        pb.set_message(format!("Seedr cloud caching: {display_name}"));
-
+        pb.set_message(format!(
+            "Seedr cloud caching: {}",
+            query.name.unwrap_or("Torrent")
+        ));
         let mut resolved_name = query.name.map(ToString::to_string);
-        let mut poll_secs = 5;
-        let mut not_found_attempts = 0;
+        let (mut poll_secs, mut not_found_attempts) = (5u64, 0u32);
         loop {
             tokio::time::sleep(Duration::from_secs(poll_secs)).await;
             let list = self.list_root().await?;
-
             if let Some(torrent) = list.torrents.iter().find(|t| t.id == query.torrent_id) {
                 not_found_attempts = 0;
                 resolved_name = Some(torrent.name.clone());
@@ -229,29 +249,20 @@ impl SeedrClient {
                 }
                 continue;
             }
-
-            let is_match = |f: &SeedrFolder| {
-                !query.previous_folders.contains(&f.id)
-                    || resolved_name.as_ref().is_some_and(|target| {
-                        f.name == *target || f.name.contains(target) || target.contains(&f.name)
-                    })
-            };
-            let candidates: Vec<&SeedrFolder> =
-                list.folders.iter().filter(|f| is_match(f)).collect();
-            if let Some(folder) = candidates.into_iter().max_by_key(|f| f.size) {
+            if let Some(folder) =
+                Self::pick_completed_folder(&list, query.previous_folders, resolved_name.as_ref())
+            {
                 pb.finish_with_message(format!(
                     "{} Seedr cloud caching complete!",
                     "✔".green().bold()
                 ));
-                return Ok(Some(folder.clone()));
+                return Ok(Some(folder));
             }
-
             not_found_attempts += 1;
             if not_found_attempts < 12 {
                 poll_secs = 3;
                 continue;
             }
-
             pb.finish_with_message(format!("{} Ready in Seedr cloud.", "✔".green().bold()));
             return Ok(list.folders.into_iter().max_by_key(|f| f.size));
         }

@@ -53,7 +53,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn load_encrypted_credentials_from (creds_file : & Path , key_file : & Path ,) -> Result < Option < SeedrCredentials > >
   ```
 
-### `src/downloader/chunk.rs` (Role: general, Lines: 145)
+### `src/downloader/chunk.rs` (Role: general, Lines: 134)
 - **Responsibility**: Core general logic in src/downloader/chunk.rs
 - **Imports**: use crate :: downloader :: state :: { ChunkRange , DownloadState } , use anyhow :: { Context , Result } , use futures_util :: StreamExt , use reqwest :: header :: RANGE , use reqwest :: Client , use std :: path :: PathBuf , use std :: sync :: atomic :: { AtomicBool , Ordering } , use std :: sync :: Arc , use std :: time :: Duration , use tokio :: fs :: OpenOptions , use tokio :: io :: { AsyncSeekExt , AsyncWriteExt , SeekFrom } , use tokio :: sync :: Mutex 
 - **Types & Enums**:
@@ -77,7 +77,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn spawn_coordinator (cfg : CoordinatorConfig) -> tokio :: task :: JoinHandle < () >
   ```
 
-### `src/downloader/single.rs` (Role: general, Lines: 99)
+### `src/downloader/single.rs` (Role: general, Lines: 118)
 - **Responsibility**: Core general logic in src/downloader/single.rs
 - **Imports**: use crate :: downloader :: state :: DownloadState , use crate :: downloader :: { DownloadTarget , ProgressCallback } , use anyhow :: { Context , Result } , use futures_util :: StreamExt , use reqwest :: header :: RANGE , use reqwest :: Client , use std :: path :: PathBuf , use std :: time :: Instant , use tokio :: fs :: { self , File , OpenOptions } , use tokio :: io :: { AsyncSeekExt , AsyncWriteExt , SeekFrom } 
 - **Public Functions & Signatures**:
@@ -85,7 +85,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn download_single (client : & Client , target : & DownloadTarget < '_ > , callback : ProgressCallback ,) -> Result < PathBuf >
   ```
 
-### `src/downloader/state.rs` (Role: general, Lines: 172)
+### `src/downloader/state.rs` (Role: general, Lines: 186)
 - **Responsibility**: Core general logic in src/downloader/state.rs
 - **Imports**: use anyhow :: { Context , Result } , use serde :: { Deserialize , Serialize } , use std :: path :: { Path , PathBuf } , use tokio :: fs 
 - **Types & Enums**:
@@ -109,7 +109,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn cleanup_legacy_parts (target_dir : & Path , file_name : & str)
   ```
 
-### `src/downloader.rs` (Role: general, Lines: 355)
+### `src/downloader.rs` (Role: general, Lines: 359)
 - **Responsibility**: Core general logic in src/downloader.rs
 - **Imports**: use self :: chunk :: { download_chunk_with_retry , ChunkJob } , use self :: coordinator :: { spawn_coordinator , CoordinatorConfig } , use self :: single :: download_single , use self :: state :: { cleanup_legacy_parts , ChunkRange , DownloadState } , use anyhow :: { Context , Result } , use colored :: Colorize , use indicatif :: { ProgressBar , ProgressStyle } , use reqwest :: header :: RANGE , use reqwest :: Client , use std :: net :: SocketAddr , use std :: path :: { Path , PathBuf } , use std :: sync :: atomic :: { AtomicBool , Ordering } , use std :: sync :: Arc , use std :: time :: Duration , use tokio :: fs :: { self , OpenOptions } , use tokio :: sync :: Mutex 
 - **Types & Enums**:
@@ -169,7 +169,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn download_folder (client : & SeedrClient , cfg : & Config , folder : & SeedrFolder , opts : & DownloadOptions ,) -> Result < Vec < PathBuf > >
   ```
 
-### `src/main.rs` (Role: general, Lines: 389)
+### `src/main.rs` (Role: general, Lines: 388)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: { Context , Result } , use clap :: { Parser , Subcommand } , use colored :: Colorize , use seedr_dl :: config :: { load_auth , load_config , save_config , Config } , use seedr_dl :: notifier :: { NotificationEvent , Notifier , NotifierConfig } , use seedr_dl :: seedr :: { CachingQuery , ListContentsResponse , SeedrClient , SeedrFolder , SeedrTorrent } , use seedr_dl :: transfer :: TransferOptions , use std :: io :: { self , Write } , use std :: path :: PathBuf 
 
@@ -210,7 +210,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn purge_folders (& self , ids : & [u64]) -> Result < usize >
   ```
 
-### `src/seedr/auth.rs` (Role: general, Lines: 176)
+### `src/seedr/auth.rs` (Role: general, Lines: 175)
 - **Responsibility**: Core general logic in src/seedr/auth.rs
 - **Imports**: use crate :: config :: { load_auth , save_auth , Auth } , use crate :: crypto :: load_encrypted_credentials , use anyhow :: { bail , Context , Result } , use reqwest :: StatusCode , use serde_json :: Value , use super :: { build_seedr_client , SeedrClient , TokenResponse , SEEDR_RESOURCE_URL , SEEDR_TOKEN_URL } 
 - **Public Functions & Signatures**:
@@ -230,7 +230,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/seedr/tests.rs
 - **Imports**: use super :: * 
 
-### `src/seedr.rs` (Role: general, Lines: 373)
+### `src/seedr.rs` (Role: general, Lines: 384)
 - **Responsibility**: Core general logic in src/seedr.rs
 - **Imports**: use crate :: config :: Auth , use anyhow :: { bail , Context , Result } , use colored :: Colorize , use indicatif :: { ProgressBar , ProgressStyle } , use reqwest :: Client , use serde :: { Deserialize , Serialize } , use std :: net :: SocketAddr , use std :: time :: Duration , use tokio :: sync :: { Mutex , RwLock } , pub use magnet :: { extract_btih_hash , extract_magnet_name } 
 - **Types & Enums**:
@@ -256,9 +256,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn delete_all_folders (& self , folders : & [SeedrFolder]) -> Result < () >
   ```
 
-### `src/task.rs` (Role: general, Lines: 216)
+### `src/task.rs` (Role: general, Lines: 215)
 - **Responsibility**: Core general logic in src/task.rs
-- **Imports**: use anyhow :: Result , use colored :: Colorize , use seedr_dl :: config :: cache_dir , use serde :: { Deserialize , Serialize } , use std :: fs , use std :: path :: PathBuf 
+- **Imports**: use anyhow :: Result , use colored :: Colorize , use seedr_dl :: config :: cache_dir , use serde :: { Deserialize , Serialize } , use std :: fs , use std :: path :: { Path , PathBuf } 
 - **Types & Enums**:
   ```rust
   pub enum TaskStatus
@@ -278,7 +278,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn print_active_tasks (json : bool)
   ```
 
-### `src/transfer.rs` (Role: general, Lines: 313)
+### `src/transfer.rs` (Role: general, Lines: 321)
 - **Responsibility**: Core general logic in src/transfer.rs
 - **Imports**: use crate :: config :: { downloads_dir , Config } , use crate :: downloader :: Downloader , use crate :: history :: { add_history_entry , HistoryEntry } , use crate :: notifier :: { NotificationEvent , Notifier } , use crate :: seedr :: { SeedrClient , SeedrFile , SeedrFolder } , use anyhow :: { bail , Context , Result } , use colored :: Colorize , use indicatif :: { ProgressBar , ProgressStyle } , use std :: fs , use std :: path :: { Path , PathBuf } 
 - **Types & Enums**:
@@ -313,9 +313,10 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 3. **Persistence / I/O**: Domain logic calls infra for disk/terminal I/O.
 4. **Exit**: Graceful termination with standard exit codes.
 
-## 5. Verification Commands
+## 5. Build, Test & Lint Gates (Not Runtime Verification)
 ```bash
 cargo build --release --target x86_64-unknown-linux-gnu
 cargo test --all-targets
 cargo clippy --all-targets -- -D warnings && cargo fmt --check
+# Gates only; verify changed behavior by running the app/binary/UI.
 ```

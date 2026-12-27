@@ -25,6 +25,18 @@ pub struct ChunkJob {
 ///
 /// # Errors
 /// Returns an error if the chunk transfer exceeds retry limits or the operation is aborted.
+fn compute_backoff_secs(attempt: usize, err: &anyhow::Error) -> u64 {
+    if err.to_string().contains("429") {
+        4u64.saturating_mul(u64::try_from(attempt).unwrap_or(1))
+    } else {
+        1u64 << (attempt - 1).min(5)
+    }
+}
+
+/// Downloads a chunk with up to 8 retries and exponential backoff.
+///
+/// # Errors
+/// Returns an error if the chunk transfer exceeds retry limits or the operation is aborted.
 pub async fn download_chunk_with_retry(
     job: ChunkJob,
     state: Arc<Mutex<DownloadState>>,
@@ -37,37 +49,34 @@ pub async fn download_chunk_with_retry(
         if failed_flag.load(Ordering::Relaxed) {
             anyhow::bail!("Download aborted");
         }
-
-        let current_chunk = {
-            let s = state.lock().await;
-            s.chunks[job.chunk_index].clone()
-        };
-
+        let current_chunk = state.lock().await.chunks[job.chunk_index].clone();
         if current_chunk.is_complete() {
             return Ok(());
         }
-
-        match stream_chunk(&job, &current_chunk, &state, &failed_flag).await {
-            Ok(()) => return Ok(()),
-            Err(e) => {
-                attempt += 1;
-                if attempt >= max_attempts {
-                    failed_flag.store(true, Ordering::Relaxed);
-                    return Err(e).context(format!(
-                        "Chunk {} failed after {max_attempts} attempts",
-                        job.chunk_index
-                    ));
-                }
-                let shift = (attempt - 1).min(5);
-                let backoff_secs = if e.to_string().contains("429") {
-                    4u64.saturating_mul(u64::try_from(attempt).unwrap_or(1))
-                } else {
-                    1u64 << shift
-                };
-                tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
-            }
+        let Err(e) = stream_chunk(&job, &current_chunk, &state, &failed_flag).await else {
+            return Ok(());
+        };
+        attempt += 1;
+        if attempt >= max_attempts {
+            failed_flag.store(true, Ordering::Relaxed);
+            return Err(e).context(format!(
+                "Chunk {} failed after {max_attempts} attempts",
+                job.chunk_index
+            ));
         }
+        tokio::time::sleep(Duration::from_secs(compute_backoff_secs(attempt, &e))).await;
     }
+}
+
+async fn flush_chunk_progress(
+    state: &Arc<Mutex<DownloadState>>,
+    chunk_index: usize,
+    buffered_bytes: &mut u64,
+) {
+    let mut s = state.lock().await;
+    let current = s.chunks[chunk_index].downloaded + *buffered_bytes;
+    s.chunks[chunk_index].downloaded = current.min(s.chunks[chunk_index].len());
+    *buffered_bytes = 0;
 }
 
 async fn stream_chunk(
@@ -78,7 +87,6 @@ async fn stream_chunk(
 ) -> Result<()> {
     let resume_from = chunk.resume_offset();
     let range = format!("bytes={resume_from}-{}", chunk.end);
-
     let res = job
         .client
         .get(&job.url)
@@ -86,60 +94,41 @@ async fn stream_chunk(
         .send()
         .await
         .context("Failed to connect to chunk stream")?;
-
-    let status = res.status();
-    if !status.is_success() {
-        anyhow::bail!("Server returned HTTP status {status} for chunk range {range}");
+    if !res.status().is_success() {
+        anyhow::bail!(
+            "Server returned HTTP status {} for chunk range {range}",
+            res.status()
+        );
     }
-
     let mut file = OpenOptions::new()
         .write(true)
         .open(&job.part_path)
         .await
         .context("Failed to open part file for chunk")?;
-
     file.seek(SeekFrom::Start(resume_from))
         .await
         .context("Failed to seek part file to resume offset")?;
-
     let mut stream = res.bytes_stream();
     let mut buffered_bytes: u64 = 0;
-
     while let Some(chunk_res) = stream.next().await {
         if failed_flag.load(Ordering::Relaxed) {
             anyhow::bail!("Download cancelled");
         }
-
         let bytes = chunk_res.context("Network error reading chunk stream")?;
         file.write_all(&bytes)
             .await
             .context("Failed writing chunk bytes")?;
-
         buffered_bytes += bytes.len() as u64;
-
         if buffered_bytes >= 256 * 1024 {
-            let mut s = state.lock().await;
-            let current = s.chunks[job.chunk_index].downloaded + buffered_bytes;
-            s.chunks[job.chunk_index].downloaded = current.min(s.chunks[job.chunk_index].len());
-            buffered_bytes = 0;
+            flush_chunk_progress(state, job.chunk_index, &mut buffered_bytes).await;
         }
     }
-
     if buffered_bytes > 0 {
-        let mut s = state.lock().await;
-        let current = s.chunks[job.chunk_index].downloaded + buffered_bytes;
-        s.chunks[job.chunk_index].downloaded = current.min(s.chunks[job.chunk_index].len());
+        flush_chunk_progress(state, job.chunk_index, &mut buffered_bytes).await;
     }
-
     file.flush().await.context("Failed to flush chunk writes")?;
-
-    let is_done = {
-        let s = state.lock().await;
-        s.chunks[job.chunk_index].is_complete()
-    };
-    if !is_done {
+    if !state.lock().await.chunks[job.chunk_index].is_complete() {
         anyhow::bail!("Stream disconnected before chunk completed");
     }
-
     Ok(())
 }
