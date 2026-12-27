@@ -169,9 +169,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn download_folder (client : & SeedrClient , cfg : & Config , folder : & SeedrFolder , opts : & DownloadOptions ,) -> Result < Vec < PathBuf > >
   ```
 
-### `src/main.rs` (Role: general, Lines: 388)
+### `src/main.rs` (Role: general, Lines: 313)
 - **Responsibility**: Core general logic in src/main.rs
-- **Imports**: use anyhow :: { Context , Result } , use clap :: { Parser , Subcommand } , use colored :: Colorize , use seedr_dl :: config :: { load_auth , load_config , save_config , Config } , use seedr_dl :: notifier :: { NotificationEvent , Notifier , NotifierConfig } , use seedr_dl :: seedr :: { CachingQuery , ListContentsResponse , SeedrClient , SeedrFolder , SeedrTorrent } , use seedr_dl :: transfer :: TransferOptions , use std :: io :: { self , Write } , use std :: path :: PathBuf 
+- **Imports**: use anyhow :: { Context , Result } , use clap :: { Parser , Subcommand } , use colored :: Colorize , use ops :: { get_authenticated_client , handle_clean , handle_config , handle_delete , handle_list } , use seedr_dl :: config :: { load_config , Config } , use seedr_dl :: notifier :: { NotificationEvent , Notifier , NotifierConfig } , use seedr_dl :: seedr :: { CachingQuery , SeedrClient , SeedrFolder , SeedrTorrent } , use seedr_dl :: transfer :: TransferOptions , use std :: path :: PathBuf 
 
 ### `src/notifier.rs` (Role: general, Lines: 204)
 - **Responsibility**: Core general logic in src/notifier.rs
@@ -188,6 +188,18 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn notify (& self , event : NotificationEvent)
   async fn flush (& self)
   fn is_active (& self) -> bool
+  ```
+
+### `src/ops.rs` (Role: general, Lines: 101)
+- **Responsibility**: Core general logic in src/ops.rs
+- **Imports**: use anyhow :: Result , use colored :: Colorize , use seedr_dl :: config :: { load_auth , save_config , Config } , use seedr_dl :: seedr :: { ListContentsResponse , SeedrClient } , use std :: io :: { self , Write } , use std :: path :: PathBuf 
+- **Public Functions & Signatures**:
+  ```rust
+  async fn handle_list (json : bool) -> Result < () >
+  async fn handle_delete (id : u64 , non_interactive : bool) -> Result < () >
+  async fn handle_clean (non_interactive : bool) -> Result < () >
+  async fn get_authenticated_client () -> Result < SeedrClient >
+  fn handle_config (cfg : & mut Config , download_dir : Option < PathBuf > , show : bool) -> Result < () >
   ```
 
 ### `src/queue.rs` (Role: general, Lines: 309)
@@ -254,6 +266,39 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn delete_folder (& self , folder_id : u64) -> Result < () >
   async fn delete_torrent (& self , torrent_id : u64) -> Result < () >
   async fn delete_all_folders (& self , folders : & [SeedrFolder]) -> Result < () >
+  ```
+
+### `src/self_update/json.rs` (Role: general, Lines: 108)
+- **Responsibility**: Core general logic in src/self_update/json.rs
+
+### `src/self_update/tests.rs` (Role: general, Lines: 82)
+- **Responsibility**: Core general logic in src/self_update/tests.rs
+- **Imports**: use super :: * 
+
+### `src/self_update.rs` (Role: general, Lines: 370)
+- **Responsibility**: Core general logic in src/self_update.rs
+- **Imports**: use std :: env , use std :: fs , use std :: io :: { self , IsTerminal , Write } , use std :: path :: { Path , PathBuf } , use std :: process :: Command , use std :: sync :: mpsc :: { self , Receiver } , use std :: thread , use std :: time :: { SystemTime , UNIX_EPOCH } , use json :: { extract_assets , extract_json_bool , extract_json_string , extract_json_u64 } 
+- **Types & Enums**:
+  ```rust
+  pub struct UpdateState
+  pub struct ReleaseInfo
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn current_version () -> & 'static str
+  fn parse_semver (raw : & str) -> Option < (u64 , u64 , u64) >
+  fn is_newer_version (current : & str , candidate : & str) -> bool
+  fn update_state_path () -> PathBuf
+  fn load_update_state (path : & Path) -> UpdateState
+  fn save_update_state (path : & Path , state : & UpdateState) -> Result < () , String >
+  fn should_check_for_update (state : & UpdateState , now : u64) -> bool
+  fn parse_release_json (raw : & str , os : & str , arch : & str) -> Result < ReleaseInfo , String >
+  fn fetch_latest_release () -> Result < ReleaseInfo , String >
+  fn check_update_if_due () -> Option < ReleaseInfo >
+  fn spawn_background_check () -> Option < Receiver < ReleaseInfo > >
+  fn report_if_ready (rx : Option < Receiver < ReleaseInfo > >)
+  fn install_release_to (release : & ReleaseInfo , target_exe : & Path) -> Result < () , String >
+  fn run_update_cli (auto_yes : bool) -> Result < () , String >
   ```
 
 ### `src/task.rs` (Role: general, Lines: 215)

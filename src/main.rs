@@ -1,15 +1,17 @@
 mod history_cli;
+mod ops;
+mod self_update;
 mod task;
 mod worker;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use colored::Colorize;
-use seedr_dl::config::{load_auth, load_config, save_config, Config};
+use ops::{get_authenticated_client, handle_clean, handle_config, handle_delete, handle_list};
+use seedr_dl::config::{load_config, Config};
 use seedr_dl::notifier::{NotificationEvent, Notifier, NotifierConfig};
-use seedr_dl::seedr::{CachingQuery, ListContentsResponse, SeedrClient, SeedrFolder, SeedrTorrent};
+use seedr_dl::seedr::{CachingQuery, SeedrClient, SeedrFolder, SeedrTorrent};
 use seedr_dl::transfer::TransferOptions;
-use std::io::{self, Write};
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -88,6 +90,8 @@ enum Commands {
         #[command(subcommand)]
         subcmd: Option<history_cli::HistoryCommands>,
     },
+    /// Check GitHub Releases and update seedr-dl to the latest version
+    Update,
     #[command(hide = true)]
     Worker {
         folder_id: u64,
@@ -101,6 +105,21 @@ enum Commands {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    if matches!(cli.command, Some(Commands::Update)) {
+        return self_update::run_update_cli(cli.yes).map_err(|e| anyhow::anyhow!("{e}"));
+    }
+    let skip_check = cli.json || matches!(cli.command, Some(Commands::Worker { .. }));
+    let update_rx = if skip_check {
+        None
+    } else {
+        self_update::spawn_background_check()
+    };
+    let result = dispatch(cli).await;
+    self_update::report_if_ready(update_rx);
+    result
+}
+
+async fn dispatch(cli: Cli) -> Result<()> {
     let mut cfg = load_config()?;
 
     match cli.command {
@@ -133,6 +152,7 @@ async fn main() -> Result<()> {
             ref target,
             background,
         }) => handle_download(&cfg, target, &cli, background).await,
+        Some(Commands::Update) => Ok(()),
         None => {
             if let Some(ref target) = cli.target {
                 handle_download(&cfg, target, &cli, false).await
@@ -290,99 +310,4 @@ impl DownloadCtx<'_> {
         }
         self.dispatch(&folder, bg).await
     }
-}
-
-async fn handle_list(json: bool) -> Result<()> {
-    let client = get_authenticated_client().await?;
-    let list = client.list_root().await?;
-
-    if json {
-        let out = serde_json::to_string_pretty(&list)?;
-        println!("{out}");
-        return Ok(());
-    }
-
-    print_cloud_contents(&list);
-    Ok(())
-}
-
-fn print_cloud_contents(list: &ListContentsResponse) {
-    println!("  {}", "Seedr Cloud Contents:".cyan().bold());
-    if list.torrents.is_empty() && list.folders.is_empty() {
-        println!("  (Cloud is empty)");
-        return;
-    }
-    for t in &list.torrents {
-        let pct = t.progress.unwrap_or(0.0);
-        println!("  • [Torrent {}] {} ({:.1}%)", t.id, t.name, pct);
-    }
-    for f in &list.folders {
-        let sz_mb = f.size.unwrap_or(0) / 1_048_576;
-        println!("  • [Folder {}] {} ({} MB)", f.id, f.name, sz_mb);
-    }
-}
-
-async fn handle_delete(id: u64, non_interactive: bool) -> Result<()> {
-    let client = get_authenticated_client().await?;
-    if !non_interactive && !confirm_action("Delete cloud item?")? {
-        println!("  Cancelled.");
-        return Ok(());
-    }
-    if client.delete_folder(id).await.is_err() {
-        client.delete_torrent(id).await?;
-    }
-    println!("  {} Cloud item {id} deleted.", "✔".green());
-    Ok(())
-}
-
-async fn handle_clean(non_interactive: bool) -> Result<()> {
-    let client = get_authenticated_client().await?;
-    let list = client.list_root().await?;
-    if list.folders.is_empty() {
-        println!("  No completed folders to clean.");
-        return Ok(());
-    }
-    if !non_interactive && !confirm_action("Delete all completed cloud folders?")? {
-        println!("  Cancelled.");
-        return Ok(());
-    }
-    client.delete_all_folders(&list.folders).await?;
-    println!("  {} All completed cloud folders deleted.", "✔".green());
-    Ok(())
-}
-
-async fn get_authenticated_client() -> Result<SeedrClient> {
-    if let Some(auth) = load_auth()? {
-        return Ok(SeedrClient::new(auth.access_token));
-    }
-    println!(
-        "  {} No active Seedr credentials found. Let's log in!",
-        "•".yellow()
-    );
-    let auth = seedr_dl::interactive_auth().await?;
-    Ok(SeedrClient::new(auth.access_token))
-}
-
-fn handle_config(cfg: &mut Config, download_dir: Option<PathBuf>, show: bool) -> Result<()> {
-    if show || download_dir.is_none() {
-        println!(
-            "  {}\n  • Download directory: {}",
-            "Current Configuration:".cyan().bold(),
-            cfg.download_dir.display()
-        );
-        return Ok(());
-    }
-    if let Some(dir) = download_dir {
-        cfg.download_dir = dir;
-        println!("  {} Updated default download directory.", "✔".green());
-    }
-    save_config(cfg)
-}
-
-fn confirm_action(prompt: &str) -> Result<bool> {
-    print!("  {prompt} [y/N]: ");
-    io::stdout().flush()?;
-    let mut input = String::new();
-    io::stdin().read_line(&mut input)?;
-    Ok(input.trim().eq_ignore_ascii_case("y"))
 }
