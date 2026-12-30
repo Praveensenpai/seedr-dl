@@ -4,6 +4,8 @@ version = "0.2.1"
 edition = "2021"
 authors = ["Praveensenpai <pvnt20@gmail.com>"]
 description = "Pure Rust CLI and library for Seedr.cc with webhooks and multi-chunk streaming"
+repository = "https://github.com/Praveensenpai/seedr-dl"
+license = "MIT"
 
 [dependencies]
 koushin = { git = "https://github.com/Praveensenpai/koushin.git", tag = "v0.1.0" }
@@ -39,3 +41,15 @@ cognitive_complexity = "warn"
 too_many_arguments = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
+opt-level = "s"
+panic = "abort"
