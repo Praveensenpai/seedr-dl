@@ -173,7 +173,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: { Context , Result } , use clap :: { Parser , Subcommand } , use colored :: Colorize , use ops :: { get_authenticated_client , handle_clean , handle_config , handle_delete , handle_list } , use seedr_dl :: config :: { load_config , Config } , use seedr_dl :: notifier :: { NotificationEvent , Notifier , NotifierConfig } , use seedr_dl :: seedr :: { CachingQuery , SeedrClient , SeedrFolder , SeedrTorrent } , use seedr_dl :: transfer :: TransferOptions , use std :: path :: PathBuf 
 
-### `src/notifier.rs` (Role: general, Lines: 204)
+### `src/notifier.rs` (Role: general, Lines: 202)
 - **Responsibility**: Core general logic in src/notifier.rs
 - **Imports**: use serde :: { Deserialize , Serialize } , use std :: sync :: atomic :: { AtomicBool , Ordering } , use std :: sync :: Arc , use std :: time :: { Duration , Instant } , use tokio :: sync :: mpsc :: { self , UnboundedSender } , use tokio :: sync :: Mutex 
 - **Types & Enums**:
@@ -268,7 +268,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn delete_all_folders (& self , folders : & [SeedrFolder]) -> Result < () >
   ```
 
-### `src/task.rs` (Role: general, Lines: 215)
+### `src/task.rs` (Role: general, Lines: 214)
 - **Responsibility**: Core general logic in src/task.rs
 - **Imports**: use anyhow :: Result , use colored :: Colorize , use seedr_dl :: config :: cache_dir , use serde :: { Deserialize , Serialize } , use std :: fs , use std :: path :: { Path , PathBuf } 
 - **Types & Enums**:
@@ -290,7 +290,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn print_active_tasks (json : bool)
   ```
 
-### `src/transfer.rs` (Role: general, Lines: 321)
+### `src/transfer.rs` (Role: general, Lines: 325)
 - **Responsibility**: Core general logic in src/transfer.rs
 - **Imports**: use crate :: config :: { downloads_dir , Config } , use crate :: downloader :: Downloader , use crate :: history :: { add_history_entry , HistoryEntry } , use crate :: notifier :: { NotificationEvent , Notifier } , use crate :: seedr :: { SeedrClient , SeedrFile , SeedrFolder } , use anyhow :: { bail , Context , Result } , use colored :: Colorize , use indicatif :: { ProgressBar , ProgressStyle } , use std :: fs , use std :: path :: { Path , PathBuf } 
 - **Types & Enums**:
@@ -306,7 +306,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   async fn download_folder (client : & SeedrClient , cfg : & Config , folder : & SeedrFolder , opts : & TransferOptions < '_ > ,) -> Result < Vec < PathBuf > >
   ```
 
-### `src/worker.rs` (Role: general, Lines: 386)
+### `src/worker.rs` (Role: general, Lines: 390)
 - **Responsibility**: Core general logic in src/worker.rs
 - **Imports**: use crate :: task :: { remove_task , save_task , TaskState , TaskStatus } , use anyhow :: { Context , Result } , use seedr_dl :: config :: { cache_dir , downloads_dir , load_auth , load_config } , use seedr_dl :: downloader :: Downloader , use seedr_dl :: history :: { add_history_entry , HistoryEntry } , use seedr_dl :: notifier :: { NotificationEvent , Notifier , NotifierConfig } , use seedr_dl :: seedr :: SeedrClient , use std :: fs :: { self , OpenOptions } , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio } , use std :: sync :: { Arc , Mutex } , use std :: time :: Duration 
 - **Types & Enums**:

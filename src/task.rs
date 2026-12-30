@@ -145,13 +145,12 @@ pub fn register_caching_task(torrent_id: u64, name: &str) {
 pub fn update_caching_progress(torrent_id: u64, torrent: &seedr_dl::SeedrTorrent) {
     let total = torrent.size.unwrap_or(0);
     let pct = torrent.progress.unwrap_or(0.0);
-    #[allow(
-        clippy::cast_precision_loss,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss
-    )]
     let downloaded = if total > 0 && pct > 0.0 {
-        ((pct / 100.0) * (total as f64)) as u64
+        let clamped = pct.clamp(0.0, 100.0);
+        let mut milli = format!("{clamped:.3}");
+        milli.retain(|c| c.is_ascii_digit());
+        let scaled = (u128::from(total) * u128::from(milli.parse::<u64>().unwrap_or(0))) / 100_000;
+        u64::try_from(scaled).unwrap_or(total)
     } else {
         0
     };

@@ -212,9 +212,13 @@ fn make_progress_cb(
         pb.set_position(dl);
         let Some(ref n) = notifier else { return };
         let cumulative_dl = prior_bytes + dl;
-        #[allow(clippy::cast_precision_loss)]
         let percentage = if total_bytes > 0 {
-            (cumulative_dl as f64 / total_bytes as f64) * 100.0
+            let ratio = |v: u64| {
+                let hi = u32::try_from(v >> 32).unwrap_or(u32::MAX);
+                let lo = u32::try_from(v & 0xFFFF_FFFF).unwrap_or(0);
+                f64::from(hi) * 4_294_967_296.0 + f64::from(lo)
+            };
+            (ratio(cumulative_dl) / ratio(total_bytes)) * 100.0
         } else {
             0.0
         };

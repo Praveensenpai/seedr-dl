@@ -159,8 +159,6 @@ async fn send_webhook(
     if let NotificationEvent::Progress { percentage, .. } = event {
         let mut guard = last_progress.lock().await;
         let should_send = guard.is_none_or(|last| {
-            // reason: f64 comparison for final completion check
-            #[allow(clippy::float_cmp)]
             let is_finished = *percentage >= 100.0;
             is_finished || last.elapsed() >= min_interval
         });
