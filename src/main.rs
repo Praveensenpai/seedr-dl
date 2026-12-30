@@ -1,6 +1,14 @@
 mod history_cli;
 mod ops;
-mod self_update;
+const UPDATE: koushin::UpdateConfig = koushin::UpdateConfig::new(
+    "Praveensenpai/seedr-dl",
+    "seedr-dl",
+    env!("CARGO_PKG_VERSION"),
+    "SEEDR_DL_NO_UPDATE_CHECK",
+)
+.with_preferred_asset(koushin::PreferredAsset::linux_x86_64(
+    "seedr-dl-x86_64-unknown-linux-musl.tar.gz",
+));
 mod task;
 mod worker;
 
@@ -106,16 +114,16 @@ enum Commands {
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     if matches!(cli.command, Some(Commands::Update)) {
-        return self_update::run_update_cli(cli.yes).map_err(|e| anyhow::anyhow!("{e}"));
+        return koushin::run_update_cli(&UPDATE, cli.yes).map_err(|e| anyhow::anyhow!("{e}"));
     }
     let skip_check = cli.json || matches!(cli.command, Some(Commands::Worker { .. }));
     let update_rx = if skip_check {
         None
     } else {
-        self_update::spawn_background_check()
+        koushin::spawn_background_check(&UPDATE)
     };
     let result = dispatch(cli).await;
-    self_update::report_if_ready(update_rx);
+    koushin::report_if_ready(&UPDATE, update_rx);
     result
 }
 
