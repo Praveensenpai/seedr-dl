@@ -1,4 +1,4 @@
-# ⚡ seedr-dl — Seedr.cc Automation CLI & Rust Library
+# seedr-dl — Seedr.cc Automation CLI & Rust Library
 
 > **High-speed Seedr.cc automation engine, multi-threaded parallel chunk downloader, and webhook notifier with Gemini AI Jellyfin ingestion.**
 
@@ -11,7 +11,7 @@
 
 ---
 
-## 🏗️ Architecture & Data Flow
+## Architecture & Data Flow
 
 ```text
 ┌────────────────────────────────┐     ┌────────────────────────────────┐
@@ -38,7 +38,7 @@
 
 ---
 
-## 🚀 Installation
+## Installation
 
 ### One-Liner Install
 ```bash
@@ -55,7 +55,7 @@ cp target/release/seedr-dl ~/.local/bin/
 
 ---
 
-## 🛠️ CLI Usage
+## CLI Usage
 
 ### Basic Commands
 ```bash
@@ -102,7 +102,7 @@ seedr-dl download "magnet:?xt=urn:btih:..." --json
 
 ---
 
-## 📦 Using as a Rust Library
+## Using as a Rust Library
 
 Add `seedr-dl` to your `Cargo.toml`:
 
@@ -158,7 +158,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ---
 
-## 🔔 Webhook Payloads
+## Webhook Payloads
 
 HTTP POST requests send a JSON body matching the `NotificationEvent` schema:
 
@@ -199,6 +199,6 @@ HTTP POST requests send a JSON body matching the `NotificationEvent` schema:
 
 ---
 
-## 📜 License
+## License
 
 Distributed under the [MIT License](LICENSE).
