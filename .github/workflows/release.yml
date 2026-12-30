@@ -60,14 +60,17 @@ jobs:
           cd staging
           tar -czf ../seedr-dl-${{ matrix.target }}.tar.gz seedr-dl
           cd ..
+          sha256sum seedr-dl-${{ matrix.target }}.tar.gz > seedr-dl-${{ matrix.target }}.tar.gz.sha256
+          cd ..
 
       - name: Upload artifact
         if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
-          path: seedr-dl-${{ matrix.target }}.tar.gz
-
+          path: |
+            seedr-dl-${{ matrix.target }}.tar.gz
+            seedr-dl-${{ matrix.target }}.tar.gz.sha256
   publish-release:
     name: Publish GitHub Release
     needs: build
@@ -112,6 +115,8 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: false
-          files: artifacts/*.tar.gz
+          files: |
+            artifacts/*.tar.gz
+            artifacts/*.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
